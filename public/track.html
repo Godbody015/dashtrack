@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DashTrack – Pretend tracker</title>
+<style>
+  :root { --ink:#10292b; --accent:#ff6b35; --bg:#f3f6f4; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,sans-serif; background:var(--bg); color:var(--ink); min-height:100vh; display:grid; place-items:center; padding:20px; }
+  main { width:100%; max-width:420px; }
+  h1 { font-size:1.6rem; margin:0 0 6px; }
+  p { margin:0 0 18px; line-height:1.5; }
+  label { display:block; font-weight:600; margin-bottom:6px; }
+  input { width:100%; font:inherit; padding:14px; border:2px solid var(--ink); border-radius:8px; background:#fff; margin-bottom:16px; text-transform:uppercase; }
+  button { width:100%; font:inherit; font-weight:700; padding:16px; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; }
+  button.stop { background:var(--ink); }
+  button:focus-visible, input:focus-visible { outline:3px solid var(--ink); outline-offset:2px; }
+  #status { margin-top:18px; font-size:.95rem; min-height:3em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Pretend tracker</h1>
+  <p>Open this on a phone in the car you're testing. It sends the phone's location to your map.</p>
+  <label for="plate">Number plate</label>
+  <input id="plate" placeholder="e.g. CA 123 GP" autocomplete="off">
+  <button id="btn">Start sending location</button>
+  <div id="status" role="status"></div>
+</main>
+<script>
+const btn = document.getElementById('btn');
+const status = document.getElementById('status');
+const plate = document.getElementById('plate');
+let watchId = null, lastSent = 0;
+
+plate.value = localStorage.getItem('plate') || '';
+
+function stop() {
+  navigator.geolocation.clearWatch(watchId);
+  watchId = null;
+  btn.textContent = 'Start sending location';
+  btn.classList.remove('stop');
+  status.textContent = 'Stopped.';
+}
+
+btn.onclick = () => {
+  if (watchId !== null) return stop();
+  const id = plate.value.trim();
+  if (!id) { status.textContent = 'Enter the number plate first.'; plate.focus(); return; }
+  if (!navigator.geolocation) { status.textContent = 'This browser cannot share location.'; return; }
+  try { localStorage.setItem('plate', id); } catch {}
+  btn.textContent = 'Stop sending';
+  btn.classList.add('stop');
+  status.textContent = 'Waiting for GPS…';
+  watchId = navigator.geolocation.watchPosition(async pos => {
+    if (Date.now() - lastSent < 3000) return;
+    lastSent = Date.now();
+    const speed = pos.coords.speed ? pos.coords.speed * 3.6 : 0;
+    try {
+      const r = await fetch('/api/position', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, lat: pos.coords.latitude, lng: pos.coords.longitude, speed })
+      });
+      status.textContent = r.ok
+        ? 'Sent at ' + new Date().toLocaleTimeString() + ' (' + Math.round(speed) + ' km/h)'
+        : 'Server refused the update (' + r.status + ').';
+    } catch {
+      status.textContent = 'No connection. Will retry on the next GPS update.';
+    }
+  }, err => {
+    status.textContent = 'Location blocked: ' + err.message + '. Allow location for this site and try again.';
+    stop();
+  }, { enableHighAccuracy: true, maximumAge: 0 });
+};
+</script>
+</body>
+</html>
