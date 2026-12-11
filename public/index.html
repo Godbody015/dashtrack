@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DashTrack – Live map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root { --ink:#10292b; --accent:#ff6b35; --bg:#f3f6f4; --mute:#6b7f80; }
+  * { box-sizing:border-box; }
+  html, body { height:100%; margin:0; font-family:system-ui,sans-serif; color:var(--ink); }
+  body { display:grid; grid-template-columns:300px 1fr; }
+  aside { background:var(--bg); padding:18px; overflow:auto; border-right:2px solid var(--ink); }
+  h1 { font-size:1.3rem; margin:0 0 4px; }
+  .sub { color:var(--mute); font-size:.9rem; margin:0 0 16px; }
+  ul { list-style:none; margin:0; padding:0; }
+  li button { width:100%; text-align:left; font:inherit; background:#fff; border:2px solid var(--ink); border-radius:8px; padding:10px 12px; margin-bottom:8px; cursor:pointer; }
+  li button:focus-visible { outline:3px solid var(--accent); }
+  .plate { font-weight:700; }
+  .meta { font-size:.85rem; color:var(--mute); }
+  .live { color:#1a7f4b; }
+  .stale { color:#b3261e; }
+  .empty { color:var(--mute); line-height:1.5; }
+  #map { height:100%; }
+  .pin { background:var(--accent); border:3px solid #fff; border-radius:50%; box-shadow:0 0 0 2px var(--ink); }
+  .pin.stale { background:#9aa7a8; }
+  @media (max-width:700px) { body { grid-template-columns:1fr; grid-template-rows:40% 60%; } aside { border-right:0; border-bottom:2px solid var(--ink); } }
+</style>
+</head>
+<body>
+<aside>
+  <h1>DashTrack</h1>
+  <p class="sub">Vehicles update every 3 seconds.</p>
+  <ul id="list"></ul>
+  <p id="empty" class="empty">No vehicles yet. Open <a href="/track.html">/track.html</a> on a phone and tap Start.</p>
+</aside>
+<div id="map"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const map = L.map('map').setView([-26.2041, 28.0473], 11); // Johannesburg
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
+const markers = {};
+let fitted = false;
+
+function ago(ms) {
+  const s = Math.round(ms / 1000);
+  return s < 60 ? s + 's ago' : Math.round(s / 60) + ' min ago';
+}
+
+async function refresh() {
+  let data = [];
+  try { data = await (await fetch('/api/positions')).json(); } catch { return; }
+  const list = document.getElementById('list');
+  list.innerHTML = '';
+  document.getElementById('empty').style.display = data.length ? 'none' : 'block';
+  data.forEach(v => {
+    const age = Date.now() - v.ts;
+    const stale = age > 60000;
+    const icon = L.divIcon({ className: '', html: '<div class="pin' + (stale ? ' stale' : '') + '" style="width:18px;height:18px"></div>', iconSize: [18, 18] });
+    if (!markers[v.id]) markers[v.id] = L.marker([v.lat, v.lng], { icon }).addTo(map);
+    markers[v.id].setLatLng([v.lat, v.lng]).setIcon(icon).bindTooltip(v.id);
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.innerHTML = '<span class="plate"></span><div class="meta"></div>';
+    b.querySelector('.plate').textContent = v.id;
+    const m = b.querySelector('.meta');
+    m.textContent = (stale ? 'Offline · ' : 'Live · ') + Math.round(v.speed) + ' km/h · ' + ago(age);
+    m.className = 'meta ' + (stale ? 'stale' : 'live');
+    b.onclick = () => map.setView([v.lat, v.lng], 16);
+    li.appendChild(b);
+    list.appendChild(li);
+  });
+  if (data.length && !fitted) { map.setView([data[0].lat, data[0].lng], 15); fitted = true; }
+}
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>
